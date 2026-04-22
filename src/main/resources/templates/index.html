@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <title>AI画像仕分けアプリ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen">
+  <div class="bg-white rounded-2xl shadow p-10 text-center">
+    <h1 class="text-3xl font-bold text-gray-800 mb-2">Hello World</h1>
+    <p class="text-gray-500 mb-6" th:text="${message}">AI画像仕分けWebアプリ</p>
+    <form th:action="@{/logout}" method="post">
+      <button type="submit"
+              class="bg-red-500 hover:bg-red-600 text-white text-sm font-semibold px-4 py-2 rounded-lg transition">
+        ログアウト
+      </button>
+    </form>
+  </div>
+</body>
+</html>
