@@ -29,12 +29,12 @@ public class RegisterController {
     public String register(@Valid @ModelAttribute RegisterForm form,
                            BindingResult result,
                            Model model) {
-        // パスワード一致チェック
+        // パスワードの一致チェック
         if (!form.isPasswordMatching()) {
             result.rejectValue("confirmPassword", "error.confirmPassword", "パスワードが一致しません");
         }
 
-        // メールアドレス重複チェック
+        // メールアドレスの重複チェック
         if (userService.existsByEmail(form.getEmail())) {
             result.rejectValue("email", "error.email", "このメールアドレスはすでに登録されています");
         }

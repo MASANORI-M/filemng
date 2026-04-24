@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <title th:text="${project.themeName}">プロジェクト詳細</title>
+  <meta name="_csrf" th:content="${_csrf.token}"/>
+  <meta name="_csrf_header" th:content="${_csrf.headerName}"/>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+</head>
+<body class="bg-gray-100 min-h-screen">
+
+<!-- Thymeleafからデータを受け渡し -->
+<script th:inline="javascript">
+/*<![CDATA[*/
+const __images    = /*[[${imagesData}]]*/ [];
+const __tags      = /*[[${tagsData}]]*/ [];
+const __projectId = /*[[${project.id}]]*/ 0;
+/*]]>*/
+</script>
+
+<div x-data="imageManager(__images, __tags, __projectId)"
+     x-init="init()"
+     @keydown.escape.window="closeModal(); dlModal.open = false"
+     @keydown.arrow-left.window="prevImage()"
+     @keydown.arrow-right.window="nextImage()">
+
+  <!-- ヘッダー -->
+  <header class="bg-white shadow sticky top-0 z-10">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0">
+        <a href="/dashboard" class="text-gray-400 hover:text-gray-600 text-sm flex-shrink-0">← 一覧</a>
+        <h1 class="text-lg font-bold text-gray-800 truncate" th:text="${project.themeName}"></h1>
+      </div>
+      <div class="flex items-center gap-2 flex-shrink-0">
+        <a th:href="@{/projects/{id}/edit(id=${project.id})}"
+           class="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium px-3 py-1.5 rounded-lg">編集</a>
+        <form th:action="@{/projects/{id}/delete(id=${project.id})}" method="post"
+              onsubmit="return confirm('削除しますか？画像ファイルもすべて削除されます。')">
+          <button type="submit"
+                  class="text-sm bg-red-100 hover:bg-red-200 text-red-600 font-medium px-3 py-1.5 rounded-lg">削除</button>
+        </form>
+        <form th:action="@{/logout}" method="post">
+          <button type="submit" class="text-sm text-gray-400 hover:text-red-500 px-2 py-1.5">ログアウト</button>
+        </form>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-6">
+
+    <!-- プロジェクト情報 -->
+    <div class="bg-white rounded-2xl shadow p-4 mb-4 flex gap-4">
+      <img th:if="${project.thumbnailPath != null}"
+           th:src="@{'/uploads/' + ${project.thumbnailPath}}"
+           class="w-20 h-20 object-cover rounded-xl flex-shrink-0">
+      <div class="min-w-0">
+        <p class="text-sm text-gray-500">生成日：<span th:text="${project.generatedDate}"></span>
+           画像数：<span th:text="${#lists.size(project.images)}"></span> 枚</p>
+        <p th:if="${project.memo != null and !project.memo.isEmpty()}"
+           class="text-sm text-gray-600 mt-1 whitespace-pre-wrap line-clamp-2" th:text="${project.memo}"></p>
+      </div>
+    </div>
+
+    <!-- タグ管理パネル -->
+    <div class="bg-white rounded-2xl shadow p-4 mb-4">
+      <button @click="showTagPanel = !showTagPanel"
+              class="text-sm font-medium text-gray-600 hover:text-blue-600 flex items-center gap-1">
+        <span>タグを管理</span>
+        <span x-text="showTagPanel ? '▲' : '▼'" class="text-xs"></span>
+      </button>
+
+      <div x-show="showTagPanel" x-transition class="mt-3">
+        <!-- 既存タグ一覧 -->
+        <div class="flex flex-wrap gap-2 mb-3">
+          <template x-for="tag in projectTags" :key="tag.id">
+            <span class="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium text-white"
+                  :style="'background-color:' + tag.color">
+              <span x-text="tag.name"></span>
+              <button @click="deleteTag(tag.id)" class="hover:opacity-70 ml-1 leading-none">×</button>
+            </span>
+          </template>
+          <span x-show="projectTags.length === 0" class="text-xs text-gray-400">タグがありません</span>
+        </div>
+
+        <!-- タグ作成フォーム -->
+        <div class="flex gap-2 items-center">
+          <input x-model="newTagName" type="text" placeholder="タグ名" maxlength="50"
+                 class="border border-gray-300 rounded-lg px-2 py-1 text-sm flex-1 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                 @keydown.enter="createTag()">
+          <input x-model="newTagColor" type="color"
+                 class="w-8 h-8 rounded cursor-pointer border border-gray-200">
+          <button @click="createTag()"
+                  class="bg-blue-600 hover:bg-blue-700 text-white text-sm px-3 py-1.5 rounded-lg">追加</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ツールバー -->
+    <div class="bg-white rounded-2xl shadow px-4 py-3 mb-4 flex flex-wrap items-center gap-3">
+
+      <!-- フィルター -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <!-- 投稿済み -->
+        <select x-model="filter.posted"
+                class="text-sm border border-gray-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-400">
+          <option value="all">すべて</option>
+          <option value="unposted">未投稿のみ</option>
+          <option value="posted">投稿済みのみ</option>
+        </select>
+
+        <!-- 評価 -->
+        <select x-model.number="filter.minRating"
+                class="text-sm border border-gray-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-400">
+          <option :value="0">評価：すべて</option>
+          <option :value="1">★以上</option>
+          <option :value="2">★★以上</option>
+          <option :value="3">★★★以上</option>
+          <option :value="4">★★★★以上</option>
+          <option :value="5">★★★★★</option>
+        </select>
+
+        <!-- タグ -->
+        <select x-model.number="filter.tagId"
+                class="text-sm border border-gray-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-400">
+          <option :value="0">タグ：すべて</option>
+          <template x-for="tag in projectTags" :key="tag.id">
+            <option :value="tag.id" x-text="tag.name"></option>
+          </template>
+        </select>
+
+        <span class="text-sm text-gray-400" x-text="filteredImages.length + ' 枚'"></span>
+
+        <!-- 画像ソート -->
+        <select x-model="sortBy"
+                class="text-sm border border-gray-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-400">
+          <option value="default">ファイル名順</option>
+          <option value="ratingDesc">評価：高い順</option>
+          <option value="ratingAsc">評価：低い順</option>
+        </select>
+      </div>
+
+      <div class="ml-auto flex items-center gap-2">
+        <!-- 全選択 / 全解除 -->
+        <button @click="selectAll()"
+                class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-600 px-2 py-1.5 rounded-lg">全選択</button>
+        <button @click="deselectAll()"
+                class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-600 px-2 py-1.5 rounded-lg">全解除</button>
+        <span class="text-xs text-blue-600 font-medium w-16 text-right"
+              x-text="selectedIds.length > 0 ? selectedIds.length + '枚選択' : ''"></span>
+        <button x-show="selectedIds.length > 0"
+                @click="openDownloadModal()"
+                class="text-xs bg-green-600 hover:bg-green-700 text-white font-medium px-3 py-1.5 rounded-lg transition">
+          ↓ DL
+        </button>
+
+        <!-- 列数切り替え -->
+        <div class="flex rounded-lg overflow-hidden border border-gray-200 ml-2">
+          <template x-for="n in [1,2,4,6]" :key="n">
+            <button @click="cols = n"
+                    :class="cols === n ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'"
+                    class="text-xs px-2.5 py-1.5 transition"
+                    x-text="n + '列'"></button>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!--画像グリッド -->
+    <div :class="'grid gap-3 ' + colClass">
+      <template x-for="(image, index) in filteredImages" :key="image.id">
+        <div class="bg-white rounded-xl shadow overflow-hidden group relative">
+
+          <!-- チェックボックス -->
+          <div class="absolute top-2 left-2 z-10">
+            <input type="checkbox" :checked="isSelected(image.id)"
+                   @change="toggleSelect(image.id)"
+                   class="w-4 h-4 accent-blue-600 cursor-pointer">
+          </div>
+
+          <!-- 投稿済みバッジ -->
+          <div x-show="image.posted"
+               class="absolute top-2 right-2 z-10 bg-green-500 text-white text-xs px-1.5 py-0.5 rounded-full">
+            投稿済
+          </div>
+
+          <!-- 画像 -->
+          <img :src="image.url" :alt="image.fileName"
+               @click="openModal(index)"
+               class="w-full aspect-square object-cover cursor-pointer hover:opacity-90 transition">
+
+          <!-- カード下部 -->
+          <div class="px-2 py-1.5">
+            <!-- 評価 -->
+            <div class="flex gap-0.5 mb-1">
+              <template x-for="star in [1,2,3,4,5]" :key="star">
+                <span @click="setRating(image.id, star)"
+                      :class="image.rating >= star ? 'text-yellow-400' : 'text-gray-200'"
+                      class="cursor-pointer text-sm leading-none hover:text-yellow-300">★</span>
+              </template>
+            </div>
+
+            <!-- タグ -->
+            <div class="flex flex-wrap gap-1">
+              <template x-for="tagId in image.tagIds" :key="tagId">
+                <span class="text-white text-xs px-1.5 py-0.5 rounded-full"
+                      :style="'background-color:' + getTagColor(tagId)"
+                      x-text="getTagName(tagId)"></span>
+              </template>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <div x-show="filteredImages.length === 0" class="text-center py-20 text-gray-400">
+      <p>条件に一致する画像がありません</p>
+    </div>
+
+  </main>
+
+  <!-- モーダル -->
+  <div x-show="modal.open" x-transition.opacity
+       class="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4"
+       @click.self="closeModal()">
+
+    <div x-show="modal.open" x-transition
+         class="bg-white rounded-2xl shadow-2xl flex flex-col lg:flex-row overflow-hidden w-full max-w-5xl max-h-[90vh]"
+         @click.stop>
+
+      <!-- 画像エリア -->
+      <div class="relative bg-black flex items-center justify-center lg:w-2/3 min-h-64">
+        <button @click="prevImage()"
+                class="absolute left-2 text-white bg-black/40 hover:bg-black/60 rounded-full w-8 h-8 flex items-center justify-center z-10">‹</button>
+        <img x-show="currentImage" :src="currentImage?.url" :alt="currentImage?.fileName"
+             class="max-w-full max-h-[60vh] lg:max-h-[85vh] object-contain">
+        <button @click="nextImage()"
+                class="absolute right-2 text-white bg-black/40 hover:bg-black/60 rounded-full w-8 h-8 flex items-center justify-center z-10">›</button>
+      </div>
+
+      <!-- 操作パネル -->
+      <div class="lg:w-1/3 p-5 overflow-y-auto flex flex-col gap-4">
+
+        <!-- 閉じる＋ファイル名 -->
+        <div class="flex items-start justify-between gap-2">
+          <p class="text-sm text-gray-500 break-all" x-text="currentImage?.fileName"></p>
+          <button @click="closeModal()" class="text-gray-400 hover:text-gray-600 flex-shrink-0 text-lg leading-none">✕</button>
+        </div>
+
+        <!-- 評価 -->
+        <div>
+          <p class="text-xs font-semibold text-gray-500 mb-1.5">評価</p>
+          <div class="flex gap-1">
+            <template x-for="star in [1,2,3,4,5]" :key="star">
+              <button @click="setRating(currentImage.id, star)"
+                      :class="currentImage?.rating >= star ? 'text-yellow-400' : 'text-gray-300'"
+                      class="text-2xl hover:text-yellow-300 transition">★</button>
+            </template>
+            <button x-show="currentImage?.rating > 0"
+                    @click="setRating(currentImage.id, null)"
+                    class="text-xs text-gray-400 hover:text-gray-600 ml-2 self-center">クリア</button>
+          </div>
+        </div>
+
+        <!-- 投稿済みフラグ -->
+        <div>
+          <p class="text-xs font-semibold text-gray-500 mb-1.5">投稿済み</p>
+          <button @click="togglePosted(currentImage.id)"
+                  :class="currentImage?.posted ? 'bg-green-500 text-white' : 'bg-gray-100 text-gray-600'"
+                  class="px-4 py-1.5 rounded-full text-sm font-medium transition"
+                  x-text="currentImage?.posted ? '✓ 投稿済み' : '未投稿'"></button>
+        </div>
+
+        <!-- タグ -->
+        <div>
+          <p class="text-xs font-semibold text-gray-500 mb-1.5">タグ</p>
+          <div class="flex flex-wrap gap-1.5">
+            <template x-for="tag in projectTags" :key="tag.id">
+              <button @click="toggleTag(currentImage.id, tag.id)"
+                      :class="currentImage && currentImage.tagIds.includes(tag.id)
+                        ? 'text-white opacity-100'
+                        : 'text-gray-500 opacity-40 hover:opacity-70'"
+                      :style="currentImage && currentImage.tagIds.includes(tag.id) ? 'background-color:' + tag.color : 'background-color:#e5e7eb'"
+                      class="px-2.5 py-1 rounded-full text-xs font-medium transition"
+                      x-text="tag.name"></button>
+            </template>
+            <span x-show="projectTags.length === 0" class="text-xs text-gray-400">タグがありません。タグ管理から追加してください。</span>
+          </div>
+        </div>
+
+        <!-- ナビゲーション情報 -->
+        <p class="text-xs text-gray-400 mt-auto text-center"
+           x-text="(modal.index + 1) + ' / ' + filteredImages.length + '　←→キーで移動'"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ダウンロードモーダル -->
+  <div x-show="dlModal.open" x-transition.opacity
+       class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
+       @click.self="dlModal.open = false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6" @click.stop>
+
+      <div class="flex items-center justify-between mb-5">
+        <h2 class="text-lg font-bold text-gray-800">ダウンロード設定</h2>
+        <button @click="dlModal.open = false" class="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+      </div>
+
+      <!-- ファイル名プレビュー -->
+      <div class="bg-gray-50 rounded-xl px-4 py-3 mb-5 text-center">
+        <p class="text-xs text-gray-400 mb-1">出力ファイル名（例）</p>
+        <p class="font-mono text-sm font-semibold text-gray-800" x-text="dlPreviewName"></p>
+      </div>
+
+      <div class="space-y-4">
+
+        <!-- プレフィックス -->
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">ファイル名プレフィックス</label>
+          <input x-model="dlModal.prefix" type="text" placeholder="例: building_"
+                 class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400">
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <!-- 開始番号 -->
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">開始番号</label>
+            <input x-model.number="dlModal.startNumber" type="number" min="0"
+                   class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400">
+          </div>
+          <!-- 桁数 -->
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">ゼロ埋め桁数</label>
+            <input x-model.number="dlModal.digits" type="number" min="1" max="6"
+                   class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400">
+          </div>
+        </div>
+
+        <!-- 出力形式 -->
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">出力形式</label>
+          <div class="flex gap-4">
+            <template x-for="fmt in ['jpg', 'png']" :key="fmt">
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input type="radio" :value="fmt" x-model="dlModal.format" class="accent-blue-600">
+                <span class="text-sm font-mono uppercase" x-text="fmt"></span>
+              </label>
+            </template>
+          </div>
+        </div>
+
+        <div x-show="dlModal.format === 'jpg'">
+          <label class="block text-sm font-medium text-gray-700 mb-1">
+            JPG品質：<span class="font-semibold text-blue-600" x-text="dlModal.jpgQuality + '%'"></span>
+          </label>
+          <input x-model.number="dlModal.jpgQuality" type="range" min="1" max="100"
+                 class="w-full accent-blue-600">
+        </div>
+
+        <p class="text-sm text-gray-500">
+          対象：<span class="font-semibold text-blue-600" x-text="selectedIds.length"></span> 枚
+        </p>
+      </div>
+
+      <div class="mt-6 flex gap-3">
+        <button @click="startDownload()"
+                :disabled="dlModal.loading"
+                class="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold py-2.5 rounded-xl transition">
+          <span x-show="!dlModal.loading">↓ ZIPでダウンロード</span>
+          <span x-show="dlModal.loading">生成中...</span>
+        </button>
+        <button @click="dlModal.open = false"
+                class="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-xl">
+          キャンセル
+        </button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+function imageManager(initialImages, initialTags, projectId) {
+  return {
+    images: initialImages,
+    projectTags: initialTags,
+    projectId: projectId,
+
+    cols: 4,
+    showTagPanel: false,
+    newTagName: '',
+    newTagColor: '#3B82F6',
+
+    filter: { posted: 'all', minRating: 0, tagId: 0 },
+    sortBy: 'default',
+    selectedIds: [],
+    modal: { open: false, index: -1 },
+    dlModal: { open: false, prefix: '', startNumber: 1, digits: 3, format: 'jpg', jpgQuality: 85, loading: false },
+
+    csrf: { token: '', header: 'X-CSRF-TOKEN' },
+
+    init() {
+      this.csrf.token  = document.querySelector('meta[name="_csrf"]')?.content ?? '';
+      this.csrf.header = document.querySelector('meta[name="_csrf_header"]')?.content ?? 'X-CSRF-TOKEN';
+    },
+
+    // ---- computed ----
+    get filteredImages() {
+      let list = this.images.filter(img => {
+        if (this.filter.posted === 'posted'   && !img.posted) return false;
+        if (this.filter.posted === 'unposted' &&  img.posted) return false;
+        if (this.filter.minRating > 0 && (img.rating ?? 0) < this.filter.minRating) return false;
+        if (this.filter.tagId > 0 && !img.tagIds.includes(this.filter.tagId)) return false;
+        return true;
+      });
+      if (this.sortBy === 'ratingDesc') {
+        list = [...list].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+      } else if (this.sortBy === 'ratingAsc') {
+        list = [...list].sort((a, b) => (a.rating ?? 0) - (b.rating ?? 0));
+      }
+      return list;
+    },
+
+    get currentImage() {
+      return this.modal.index >= 0 ? this.filteredImages[this.modal.index] : null;
+    },
+
+    get colClass() {
+      return { 1:'grid-cols-1', 2:'grid-cols-2', 4:'grid-cols-4', 6:'grid-cols-6' }[this.cols] ?? 'grid-cols-4';
+    },
+
+    // ---- modal ----
+    openModal(index) { this.modal.index = index; this.modal.open = true; },
+    closeModal()     { this.modal.open = false; },
+    prevImage() {
+      if (!this.modal.open) return;
+      this.modal.index = (this.modal.index - 1 + this.filteredImages.length) % this.filteredImages.length;
+    },
+    nextImage() {
+      if (!this.modal.open) return;
+      this.modal.index = (this.modal.index + 1) % this.filteredImages.length;
+    },
+
+    // ---- selection ----
+    isSelected(id)    { return this.selectedIds.includes(id); },
+    toggleSelect(id)  {
+      this.selectedIds = this.isSelected(id)
+        ? this.selectedIds.filter(i => i !== id)
+        : [...this.selectedIds, id];
+    },
+    selectAll()       { this.selectedIds = this.filteredImages.map(i => i.id); },
+    deselectAll()     { this.selectedIds = []; },
+
+    // ---- tag helpers ----
+    getTagName(tagId)  { return this.projectTags.find(t => t.id === tagId)?.name  ?? ''; },
+    getTagColor(tagId) { return this.projectTags.find(t => t.id === tagId)?.color ?? '#6B7280'; },
+
+    // ---- api ----
+    async post(url, body) {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', [this.csrf.header]: this.csrf.token },
+        body: body !== undefined ? JSON.stringify(body) : null
+      });
+      return res.json();
+    },
+
+    async del(url) {
+      const res = await fetch(url, {
+        method: 'DELETE',
+        headers: { [this.csrf.header]: this.csrf.token }
+      });
+      return res.json();
+    },
+
+    async setRating(imageId, rating) {
+      await this.post(`/api/images/${imageId}/rating`, { rating });
+      const img = this.images.find(i => i.id === imageId);
+      if (img) img.rating = rating;
+    },
+
+    async togglePosted(imageId) {
+      const res = await this.post(`/api/images/${imageId}/posted`);
+      const img = this.images.find(i => i.id === imageId);
+      if (img) img.posted = res.posted;
+    },
+
+    async toggleTag(imageId, tagId) {
+      const img = this.images.find(i => i.id === imageId);
+      if (!img) return;
+      if (img.tagIds.includes(tagId)) {
+        await this.del(`/api/images/${imageId}/tags/${tagId}`);
+        img.tagIds = img.tagIds.filter(id => id !== tagId);
+      } else {
+        await this.post(`/api/images/${imageId}/tags/${tagId}`);
+        img.tagIds = [...img.tagIds, tagId];
+      }
+    },
+
+    async createTag() {
+      if (!this.newTagName.trim()) return;
+      const tag = await this.post(`/api/projects/${this.projectId}/tags`, {
+        name: this.newTagName.trim(), color: this.newTagColor
+      });
+      this.projectTags.push(tag);
+      this.newTagName  = '';
+      this.newTagColor = '#3B82F6';
+    },
+
+    // ---- download ----
+    openDownloadModal() {
+      if (this.selectedIds.length === 0) return;
+      this.dlModal.open = true;
+    },
+
+    get dlPreviewName() {
+      const n = String(this.dlModal.startNumber).padStart(this.dlModal.digits, '0');
+      return (this.dlModal.prefix || '') + n + '.' + this.dlModal.format;
+    },
+
+    async startDownload() {
+      this.dlModal.loading = true;
+      try {
+        const res = await fetch(`/api/projects/${this.projectId}/download`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', [this.csrf.header]: this.csrf.token },
+          body: JSON.stringify({
+            imageIds: this.selectedIds,
+            prefix: this.dlModal.prefix,
+            startNumber: this.dlModal.startNumber,
+            digits: this.dlModal.digits,
+            format: this.dlModal.format,
+            jpgQuality: this.dlModal.jpgQuality
+          })
+        });
+        if (!res.ok) throw new Error();
+        const blob = await res.blob();
+        const url  = URL.createObjectURL(blob);
+        const a    = document.createElement('a');
+        a.href     = url;
+        a.download = (this.dlModal.prefix || 'images') + '.zip';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        this.dlModal.open = false;
+      } catch {
+        alert('ダウンロードに失敗しました。再試行してください。');
+      } finally {
+        this.dlModal.loading = false;
+      }
+    },
+
+    async deleteTag(tagId) {
+      if (!confirm('このタグを削除しますか？')) return;
+      await this.del(`/api/projects/${this.projectId}/tags/${tagId}`);
+      this.projectTags = this.projectTags.filter(t => t.id !== tagId);
+      this.images.forEach(img => { img.tagIds = img.tagIds.filter(id => id !== tagId); });
+    }
+  };
+}
+</script>
+
+</body>
+</html>

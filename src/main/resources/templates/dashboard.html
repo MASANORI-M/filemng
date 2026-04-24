@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+  <meta charset="UTF-8">
+  <title>ダッシュボード</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 min-h-screen">
+
+  <!-- ヘッダー -->
+  <header class="bg-white shadow">
+    <div class="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
+      <h1 class="text-xl font-bold text-gray-800">画像ファイル仕分けアプリ</h1>
+      <div class="flex items-center gap-4">
+        <a sec:authorize="hasRole('ADMIN')" href="/admin/users"
+           class="text-sm text-purple-600 hover:text-purple-800 font-medium">ユーザー管理</a>
+        <form th:action="@{/logout}" method="post">
+          <button type="submit" class="text-sm text-gray-500 hover:text-red-500 transition">ログアウト</button>
+        </form>
+      </div>
+    </div>
+  </header>
+
+  <!-- メイン -->
+  <main class="max-w-6xl mx-auto px-6 py-8">
+
+    <div class="flex items-center justify-between mb-6">
+      <div class="flex items-center gap-4">
+        <h2 class="text-lg font-semibold text-gray-700">プロジェクト一覧</h2>
+        <!-- ソート -->
+        <div class="flex rounded-lg overflow-hidden border border-gray-200 text-sm">
+          <a th:href="@{/dashboard(sort='created')}"
+             th:class="${sort == 'created'} ? 'bg-blue-600 text-white px-3 py-1.5' : 'bg-white text-gray-500 hover:bg-gray-50 px-3 py-1.5'">
+            登録日順
+          </a>
+          <a th:href="@{/dashboard(sort='generated')}"
+             th:class="${sort == 'generated'} ? 'bg-blue-600 text-white px-3 py-1.5' : 'bg-white text-gray-500 hover:bg-gray-50 px-3 py-1.5'">
+            生成日順
+          </a>
+        </div>
+      </div>
+      <a href="/projects/new"
+         class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-lg transition">
+        + 新規プロジェクト
+      </a>
+    </div>
+
+    <!-- プロジェクトなし -->
+    <div th:if="${#lists.isEmpty(projects)}" class="text-center py-20 text-gray-400">
+      <p class="text-lg">プロジェクトがありません</p>
+      <p class="text-sm mt-1">「新規プロジェクト」からZIPをアップロードして始めましょう</p>
+    </div>
+
+    <!-- プロジェクトカード -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+      <a th:each="project : ${projects}"
+         th:href="@{/projects/{id}(id=${project.id})}"
+         class="bg-white rounded-2xl shadow hover:shadow-md transition overflow-hidden block">
+
+        <!-- サムネイル -->
+        <div class="h-40 bg-gray-200 overflow-hidden">
+          <img th:if="${project.thumbnailPath != null}"
+               th:src="@{'/uploads/' + ${project.thumbnailPath}}"
+               class="w-full h-full object-cover"
+               alt="サムネイル">
+          <div th:unless="${project.thumbnailPath != null}"
+               class="w-full h-full flex items-center justify-center text-gray-400 text-sm">
+            No Image
+          </div>
+        </div>
+
+        <!-- カード情報 -->
+        <div class="p-4">
+          <p class="font-semibold text-gray-800 truncate" th:text="${project.themeName}"></p>
+          <p class="text-sm text-gray-500 mt-1" th:text="${project.generatedDate}"></p>
+          <div class="flex items-center justify-between mt-2">
+            <p class="text-sm text-gray-400" th:text="${#lists.size(project.images)} + ' 枚'"></p>
+            <p class="text-xs text-green-600"
+               th:if="${project.postedCount > 0}"
+               th:text="${project.postedCount} + ' 枚投稿済'"></p>
+          </div>
+        </div>
+      </a>
+    </div>
+
+  </main>
+</body>
+</html>
